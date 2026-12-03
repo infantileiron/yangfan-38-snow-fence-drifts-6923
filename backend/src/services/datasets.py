@@ -6,6 +6,7 @@ from src.business.profile import PROFILE
 from src.config.settings import Session
 from src.models.dataset import Dataset
 from src.schemas.resources import dataset_view
+from src.services import calibrations
 from src.services.audit import record
 from src.utils.csv_data import digest, parse_csv
 
@@ -48,5 +49,7 @@ def ingest(name, contents, author):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     with Session.begin() as db:
+        # 业务口径：先核对仪器与校准记录，再收下原始测点；核对失败整批拒收。
+        calibrations.verify_import_registry(db, rows)
         item, created = save_in(db, name, rows, author)
         return {**dataset_view(item), "created": created}

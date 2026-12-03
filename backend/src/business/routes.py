@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from src.config.settings import Session
-from src.constants.workflow import Decision, Stage
+from src.constants.workflow import Decision
 from src.services import reviews, runs
 
 from .dispatch import work_packets
@@ -13,8 +13,8 @@ router = APIRouter()
 def read_transect_packets(run_id: str):
     with Session() as db:
         run = runs.require(db, run_id)
-        if run.status != Stage.SUCCEEDED.value or run.result is None:
-            raise HTTPException(409, "计算完成后才能读取样线补测包。")
+        # 发布闸门：必须成功、通过盲测，且所绑校准仍是当前版本。
+        runs.ensure_publishable(db, run)
         review = reviews.lookup(db, run_id)
         approved = review.samples if review and review.decision == Decision.APPROVE.value else []
         return {"run_id": run.id, **work_packets(run.result["rows"], approved)}

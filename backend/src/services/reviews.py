@@ -24,6 +24,8 @@ def sign(run_id, body, reviewer):
         run = runs.require(db, run_id)
         if run.status != Stage.SUCCEEDED.value:
             raise HTTPException(409, "计算成功后才能签审。")
+        # 校准更新后旧预测立即失效，旧运行（即使曾成功）不得签发发布。
+        runs.ensure_publishable(db, run)
         if lookup(db, run_id) is not None:
             raise HTTPException(409, "此计算单已有交接决定。")
         valid = {row["sample_id"] for row in run.result["rows"]}

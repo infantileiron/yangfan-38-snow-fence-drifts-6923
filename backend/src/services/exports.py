@@ -15,6 +15,7 @@ def result_keys():
 def download(run_id):
     with Session() as db:
         run = runs.require(db, run_id)
+        runs.ensure_publishable(db, run)
         if not run.artifact:
             raise HTTPException(409, "计算完成后才能导出。")
         path = ARTIFACTS / run.artifact
@@ -26,6 +27,7 @@ def download(run_id):
 def signed_download(run_id):
     with Session() as db:
         run = runs.require(db, run_id)
+        runs.ensure_publishable(db, run)
         review = reviews.lookup(db, run_id)
         if review is None or review.decision != Decision.APPROVE.value:
             raise HTTPException(409, "复核员签发后才能下载交接单。")

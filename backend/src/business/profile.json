@@ -13,6 +13,27 @@
   "labels":{"datasets":"导雪栅样线批","runs":"雪深曲面重建","results":"补测坐标预测","handoff":"样线补测包","input":"雪深记录 CSV","action":"拟合雪深走廊"},
   "algorithm":"各向异性 Matérn 高斯过程与预测区间补测分流",
   "method":"Matérn 3/2 核以沿栅 19 m、下风 11 m 缩放距离，模型标准化后加入 0.008 噪声方差。先以三条以上拟合样线拟合，在独立盲测样线上要求 MAE 至少比中位数基线低 10%，且 95% 区间覆盖达到 50%。通过后用同轮全体实测点重建雪深场。按 μ ± 1.96σ 生成预测区间并截断非负。先核验下界达到阈值的深雪点，再把宽度至少 44 cm 的点视为待补空白，剩余区间穿越阈值的点用于确认边界。",
+  "calibration":{
+    "convention":"CSV 的 instrument_id 关联仪器台账 code；校准记录 offset_m 为零点偏差（读数-真值，米），换算下风距离 = 原始读数 - offset_m。同台仪器全部测点共用同一偏移量，offset_m 必须落在 range_min_m..range_max_m 校准范围内，offset_std_m 为偏移 1σ 误差。",
+    "rules":[
+      "导入测点前先核对仪器台账与生效校准记录，任一缺失即整批拒收且不登记数据版本。",
+      "换算后坐标重合的实测点（含两台仪器交叉重合）全部保留，不归并、不删除。",
+      "偏移只来自校准记录（或仅用实测拟合点的校准核对），实测盲测雪深不参与定偏。",
+      "固定桩位预测区间按 GP 标准差与偏移误差的一阶传播合成，区间宽度计入偏移误差。",
+      "校准记录只追加并推进全局 revision；运行单绑定提交时版本，校准更新后旧运行立即失效，发布/导出/签发/样线包接口一律 409。",
+      "计算途中校准版本变化的旧任务在落盘前判失败，不得发布；只有按新校准重算且通过盲测门槛的运行才可发布。"
+    ],
+    "endpoints":[
+      "GET /api/instruments",
+      "POST /api/instruments",
+      "GET /api/calibrations",
+      "POST /api/calibrations",
+      "POST /api/calibrations/import-csv",
+      "PUT /api/calibrations/{record_id}",
+      "GET /api/calibration-state"
+    ],
+    "alias_paths":["/api/rangefinders","/api/devices","/api/calibration-records","/api/calibration_records"]
+  },
   "seed_name":"垣岭_试验导雪栅S09样线_2026-11-29.csv",
   "scenario":[
     "07:38 录入垣岭_试验导雪栅S09样线_2026-11-29.csv，保留两条整样线盲测。",
@@ -29,14 +50,20 @@
     {"key":"along_fence_m","label":"沿栅桩距（m）","type":"number","min":0,"max":300},
     {"key":"downwind_m","label":"下风向距离（m）","type":"number","min":0,"max":150},
     {"key":"split","label":"测点用途","type":"text","choices":["实测拟合","实测盲测","待补测"]},
-    {"key":"depth_cm","label":"实测雪深（cm）","type":"number","min":0,"max":600,"optional":true}
+    {"key":"depth_cm","label":"实测雪深（cm）","type":"number","min":0,"max":600,"optional":true},
+    {"key":"instrument_id","label":"测距仪编号","type":"text","optional":true,"header_optional":true,"max_length":120}
   ],
   "parameter":{"key":"drift_threshold_cm","label":"深雪走廊深度线（cm）","default":57,"min":20,"max":130,"step":1,"description":"比较模型区间下界、宽度和阈值覆盖，生成实地补测建议。"},
   "result_columns":[
     {"key":"sample_id","label":"测点编号"},
     {"key":"transect","label":"样线编号"},
     {"key":"along_fence_m","label":"沿栅桩距（m）"},
-    {"key":"downwind_m","label":"下风向距离（m）"},
+    {"key":"downwind_m","label":"换算后下风向距离（m）"},
+    {"key":"instrument_id","label":"测距仪编号"},
+    {"key":"raw_downwind_m","label":"原始下风读数（m）"},
+    {"key":"offset_m","label":"采用零点偏移（m）"},
+    {"key":"offset_std_m","label":"偏移误差1σ（m）"},
+    {"key":"offset_interval_cm","label":"偏移计入区间半宽（cm）"},
     {"key":"depth_estimate_cm","label":"预测雪深（cm）"},
     {"key":"p95_low_cm","label":"95% 区间下界（cm）"},
     {"key":"p95_high_cm","label":"95% 区间上界（cm）"},

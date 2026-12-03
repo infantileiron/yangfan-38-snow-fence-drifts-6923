@@ -12,7 +12,9 @@ def map_points(rows):
         raise ValueError("只接受同一场风雪后的测深轮次。请按轮次分别计算。")
     by_stage = defaultdict(list)
     transects = {}
-    known_locations = set()
+    # 注意：换算（扣除仪器零点偏移）后坐标重合的实测点是跨仪器/同点复测的
+    # 有效记录，必须全部保留；这里只记录重合情况，绝不归并或报错删除。
+    location_counts = defaultdict(int)
     for row in sorted(rows, key=lambda row: (row["transect"], row["downwind_m"], row["sample_id"])):
         stage = row["split"]
         depth = row["depth_cm"]
@@ -22,10 +24,7 @@ def map_points(rows):
         across = row["along_fence_m"]
         if transects.setdefault(transect, across) != across:
             raise ValueError(f"样线 {transect} 的沿栅坐标不一致。")
-        location = (across, row["downwind_m"])
-        if location in known_locations:
-            raise ValueError(f"{row['sample_id']} 的测点坐标已出现。请先归并同点记录。")
-        known_locations.add(location)
+        location_counts[(across, row["downwind_m"])] += 1
         by_stage[stage].append(row)
     training, holdout, pending = (by_stage[stage] for stage in STAGES)
     if not 20 <= len(training) <= MAX_FIT_POINTS or len(holdout) < 6 or not pending:
@@ -36,7 +35,8 @@ def map_points(rows):
         raise ValueError("至少保留三条拟合样线，盲测样线必须与拟合样线分开。")
     if np.ptp([row["depth_cm"] for row in training]) <= 5:
         raise ValueError("拟合点雪深变化不足 5 cm，无法建立此轮堆雪曲面。")
-    return training, holdout, pending
+    coincident_locations = sum(1 for count in location_counts.values() if count > 1)
+    return training, holdout, pending, coincident_locations
 
 
 def locations(rows):

@@ -17,10 +17,11 @@
 | 模块 | 接口 |
 |---|---|
 | 导雪栅样线批 | `GET /api/datasets` 查询，`POST /api/datasets` 按内容哈希登记 CSV |
+| 仪器与校准记录 | `GET/POST /api/instruments` 仪器台账，`GET/POST /api/calibrations` 校准记录，`POST /api/calibrations/import-csv` 批量导入，`PUT /api/calibrations/{id}` 以新版本更新，`GET /api/calibration-state` 版本快照（别名 `/api/rangefinders`、`/api/devices`、`/api/calibration-records`） |
 | 雪深曲面重建 | `POST /api/runs` 提交异步计算，`GET /api/runs/{id}` 读取状态、结果和指标 |
 | 补测坐标预测 | `GET /api/domain/snow-transect-packets/{run_id}` 提供下游结构化数据，`GET /api/runs/{id}/csv` 导出明细 |
 | 样线补测包 | `POST /api/runs/{id}/review` 复核签发，`GET /api/runs/{id}/handoff.csv` 导出已签发项目 |
-| 审计 | `GET /api/audit` 读取导入、计算、签发、退回记录 |
+| 审计 | `GET /api/audit` 读取导入、校准、计算、失效、签发、退回记录 |
 
 ## 模型与输入
 
@@ -37,8 +38,24 @@ Matérn 3/2 核以沿栅 19 m、下风 11 m 缩放距离，模型标准化后加
 | `downwind_m` | 下风向距离（m） | 0–150 |
 | `split` | 测点用途 | 实测拟合 / 实测盲测 / 待补测 |
 | `depth_cm` | 实测雪深（cm） | 0–600 · 可空 |
+| `instrument_id` | 测距仪编号（对应仪器台账 `code`） | text · 可空（旧版 7 列 CSV 按零偏移直通） |
 
 运行参数 `drift_threshold_cm` 默认 57，范围 20–130。比较模型区间下界、宽度和阈值覆盖，生成实地补测建议。
+
+### 测距仪零点偏差与校准版本
+
+两台测距仪的下风距离读数存在恒定零点偏差，系统按以下口径处理（业务规则固化在 `src/business/calibration.py` 与 `src/services/calibrations.py`）：
+
+- **先核对后收数**：导入测点 CSV 时先逐台核对 `instrument_id` 对应的仪器台账与生效校准记录；仪器未登记或没有校准记录，整批返回 422 且不登记数据版本。CSV 表头按列名匹配，兼容 `instrument`、`ranger_id`、`测距仪编号` 等别名，也接受没有仪器列的旧格式。
+- **偏移口径**：校准记录的 `offset_m` 是零点偏差（读数 − 真值，米），换算坐标 `downwind_corrected = 原始读数 − offset_m`。同台仪器的全部测点共用同一个偏移量；`offset_m` 必须落在 `range_min_m…range_max_m` 校准范围内，录入与计算时双重校验，越界即拒绝。校准记录还可带 `offset_std_m`（偏移 1σ 误差，米），也可用 `checks`（已知距离/读数核对点）拟合偏差。
+- **重合点保留**：换算后坐标重合的实测点（含两台仪器交叉复测）全部保留，`survey.map_points` 不再因坐标重复拒收；指标中单独统计“换算后坐标重合且保留的实测位置”。
+- **盲测不参与定偏**：偏移只来自校准记录（及仅使用拟合测点的核对），盲测样线雪深只用于门槛评价，不进入任何偏移计算。
+- **区间计入偏移误差**：候选固定桩位的预测标准差按一阶传播合成 `σ_total² = σ_GP² + (∂μ/∂downwind·offset_std_m)²`，结果行附带 `raw_downwind_m`、`offset_m`、`offset_std_m`、`offset_interval_cm` 追溯列。
+- **校准版本与失效**：校准记录只追加，每写入一条推进全局 `revision`；计算单在提交时绑定版本，执行时按该版本重建偏移（旧记录保留、可复现）。校准更新后，旧运行在 `GET /api/runs/{id}` 中标记 `calibration_fresh=false`，样线包、结果 CSV、交接单、复核签发全部返回 409；审计写入 `run_prediction_invalidated`。
+- **旧任务不发布**：worker 认领任务后若校准版本在计算期间前进，落盘前把该任务置为 `failed`（诊断说明校准过期）并删除产物；排队任务按绑定版本执行并在同一闸门拦截。
+- **重算过盲测才发布**：只有按新校准重算且独立盲测 MAE/覆盖率过门的运行才进入 `succeeded`，之后才能读取样线包、导出与签发。
+
+演示种子内置 `YL-RF-01`、`YL-RF-02` 两台仪器及 `offset=0、范围 ±2 m、误差 0` 的初始校准，因此种子数据的既有核对数值（如 YL-P01 估计 87.434 cm、95% 下界 71.599 cm）保持不变。
 
 数据不足或输入口径不成立时，任务返回 `failed` 及诊断信息。演示使用固定种子；可用数据版本 SHA-256、运行参数与依赖版本复现。
 
