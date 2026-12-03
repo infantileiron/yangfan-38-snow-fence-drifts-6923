@@ -1,0 +1,59 @@
+{
+  "title": "垣岭风雪·导雪栅堆雪走廊补测",
+  "subtitle": "用沿栅与下风向的两维坐标估计堆雪深度，把区间跨线和空白样带交给测深队。",
+  "team": "垣岭风雪观测站导雪栅试验组 · 5 人，以独立样线记录一场风雪后的堆雪形状",
+  "workflow": "测深员沿导雪栅设置样线，逐桩登记下风向距离和雪深。站员在等距纸上画雪峰，用相邻读数猜未测区，再电话交代待补测点。",
+  "pain_points": [
+    "堆雪边界沿栅和下风向变化速率不同，等距最近点常把狭窄的峰区涂宽。",
+    "离测点较远的区域也会得到一个估计深度，缺少不确定性时容易被当成已实测。",
+    "补测点按紧急程度选取，同一条样线交给测深员时又需要按行进顺序排站。"
+  ],
+  "upstream": "输入同轮风雪后的测点相对于导雪栅的桩号坐标。整条样线划为拟合、盲测或待补测。候选点只记录坐标。",
+  "downstream": "给试验员输出深雪走廊与需要补测的点，给下班测深员输出按样线分组并按距离排序的已签路线。",
+  "labels":{"datasets":"导雪栅样线批","runs":"雪深曲面重建","results":"补测坐标预测","handoff":"样线补测包","input":"雪深记录 CSV","action":"拟合雪深走廊"},
+  "algorithm":"各向异性 Matérn 高斯过程与预测区间补测分流",
+  "method":"Matérn 3/2 核以沿栅 19 m、下风 11 m 缩放距离，模型标准化后加入 0.008 噪声方差。先以三条以上拟合样线拟合，在独立盲测样线上要求 MAE 至少比中位数基线低 10%，且 95% 区间覆盖达到 50%。通过后用同轮全体实测点重建雪深场。按 μ ± 1.96σ 生成预测区间并截断非负。先核验下界达到阈值的深雪点，再把宽度至少 44 cm 的点视为待补空白，剩余区间穿越阈值的点用于确认边界。",
+  "seed_name":"垣岭_试验导雪栅S09样线_2026-11-29.csv",
+  "scenario":[
+    "07:38 录入垣岭_试验导雪栅S09样线_2026-11-29.csv，保留两条整样线盲测。",
+    "07:55 汇总 32 点拟合、16 点盲测、10 点待补测，输入 57 cm 走廊深度线。",
+    "08:04 核对独立样线 MAE 与区间覆盖，过门槛后重建曲面。",
+    "08:12 核对 YL-P01 在 35 m 样线下风 29 m，预测下界超过 70 cm。",
+    "08:20 将离开已测范围的 YL-P04 放入空白样带，YL-P03 维持巡点。",
+    "08:32 签发 YL-P01，测深员的 YL-T35 样线包中出现下风向 29 m 测点。"
+  ],
+  "columns":[
+    {"key":"sample_id","label":"测点编号","type":"text"},
+    {"key":"survey_round","label":"观测轮次","type":"text"},
+    {"key":"transect","label":"样线编号","type":"text"},
+    {"key":"along_fence_m","label":"沿栅桩距（m）","type":"number","min":0,"max":300},
+    {"key":"downwind_m","label":"下风向距离（m）","type":"number","min":0,"max":150},
+    {"key":"split","label":"测点用途","type":"text","choices":["实测拟合","实测盲测","待补测"]},
+    {"key":"depth_cm","label":"实测雪深（cm）","type":"number","min":0,"max":600,"optional":true}
+  ],
+  "parameter":{"key":"drift_threshold_cm","label":"深雪走廊深度线（cm）","default":57,"min":20,"max":130,"step":1,"description":"比较模型区间下界、宽度和阈值覆盖，生成实地补测建议。"},
+  "result_columns":[
+    {"key":"sample_id","label":"测点编号"},
+    {"key":"transect","label":"样线编号"},
+    {"key":"along_fence_m","label":"沿栅桩距（m）"},
+    {"key":"downwind_m","label":"下风向距离（m）"},
+    {"key":"depth_estimate_cm","label":"预测雪深（cm）"},
+    {"key":"p95_low_cm","label":"95% 区间下界（cm）"},
+    {"key":"p95_high_cm","label":"95% 区间上界（cm）"},
+    {"key":"interval_width_cm","label":"区间宽度（cm）"},
+    {"key":"decision","label":"补测分流"}
+  ],
+  "chart":{"key":"depth_estimate_cm","label":"高斯过程预测雪深（cm）"},
+  "verification":{
+    "path":"/api/domain/snow-transect-packets/{run_id}",
+    "assertions":[
+      {"sample_id":"YL-P01","key":"decision","value":"深雪走廊核验"},
+      {"sample_id":"YL-P01","key":"p95_low_cm","min":68,"max":78},
+      {"sample_id":"YL-P01","key":"depth_estimate_cm","min":82,"max":92},
+      {"sample_id":"YL-P04","key":"decision","value":"补测空白样带"},
+      {"sample_id":"YL-P04","key":"interval_width_cm","min":60},
+      {"sample_id":"YL-P06","key":"decision","value":"补测阈值过渡"},
+      {"sample_id":"YL-P03","key":"decision","value":"常规巡点"}
+    ]
+  }
+}
